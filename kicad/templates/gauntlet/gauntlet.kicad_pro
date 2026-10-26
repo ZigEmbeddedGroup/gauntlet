@@ -69,13 +69,7 @@
           "thermal_relief_spoke_width": 0.5
         }
       },
-      "diff_pair_dimensions": [
-        {
-          "gap": 0.0,
-          "via_gap": 0.0,
-          "width": 0.0
-        }
-      ],
+      "diff_pair_dimensions": [],
       "drc_exclusions": [],
       "meta": {
         "version": 2
@@ -209,11 +203,7 @@
           "td_width_to_size_filter_ratio": 0.9
         }
       ],
-      "track_widths": [
-        0.0,
-        0.0,
-        0.5
-      ],
+      "track_widths": [],
       "tuning_pattern_settings": {
         "diff_pair_defaults": {
           "corner_radius_percentage": 80,
@@ -240,16 +230,7 @@
           "spacing": 0.6
         }
       },
-      "via_dimensions": [
-        {
-          "diameter": 0.0,
-          "drill": 0.0
-        },
-        {
-          "diameter": 3.0,
-          "drill": 2.7
-        }
-      ],
+      "via_dimensions": [],
       "zones_allow_external_fillets": false
     },
     "ipc2581": {
@@ -507,7 +488,7 @@
     "pinned_symbol_libs": []
   },
   "meta": {
-    "filename": "backplane_14hp_v1.kicad_pro",
+    "filename": "gauntlet.kicad_pro",
     "version": 3
   },
   "net_settings": {
@@ -675,18 +656,18 @@
     "subpart_id_separator": 0,
     "top_level_sheets": [
       {
-        "filename": "backplane_14hp_v1.kicad_sch",
-        "name": "Root",
-        "uuid": "3bc45460-b71b-44d7-b80e-b6aea1badd76"
+        "filename": "gauntlet.kicad_sch",
+        "name": "gauntlet",
+        "uuid": "b501b454-ae2d-44f8-8b59-c38e21d1d35c"
       }
     ],
-    "used_designators": "J1-3,#PWR12-13,#PWR17-40,#PWR393-400,C115,R1,R9-10,JP1,U32",
+    "used_designators": "",
     "variants": []
   },
   "sheets": [
     [
-      "3bc45460-b71b-44d7-b80e-b6aea1badd76",
-      "Root"
+      "b501b454-ae2d-44f8-8b59-c38e21d1d35c",
+      "gauntlet"
     ]
   ],
   "text_variables": {},
