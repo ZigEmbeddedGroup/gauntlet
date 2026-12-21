@@ -40,6 +40,10 @@ pub fn build(b: *std.Build) void {
     });
     b.installArtifact(pin_mapper);
 
+    const pin_mapper_run = b.addRunArtifact(pin_mapper);
+    const pin_map_step = b.step("pin-map", "");
+    pin_map_step.dependOn(&pin_mapper_run.step);
+
     const daq = mb.add_firmware(.{
         .name = "daq",
         .target = mb.ports.rp2xxx.boards.raspberrypi.pico,
@@ -48,4 +52,24 @@ pub fn build(b: *std.Build) void {
     });
 
     mb.install_firmware(daq, .{ .format = .elf });
+
+    const dut_mod = b.addModule("gauntlet", .{
+        .root_source_file = b.path("src/gauntlet.zig"),
+    });
+
+    const rp2040_tests = mb.add_firmware(.{
+        .name = "rp2040_tests",
+        // TODO: create board target for test board. It's not clear how to set
+        // up the boot2 thing on a new board definition
+        //
+        // Remember about ram image at some point
+        .target = mb.ports.rp2xxx.boards.raspberrypi.pico,
+        .optimize = .ReleaseSafe,
+        .root_source_file = b.path("src/rp2040_tests.zig"),
+    });
+    dut_mod.addImport("microzig", rp2040_tests.core_mod);
+    rp2040_tests.exe.root_module.addImport("gauntlet", dut_mod);
+
+    mb.install_firmware(rp2040_tests, .{});
+    mb.install_firmware(rp2040_tests, .{ .format = .elf });
 }

@@ -51,6 +51,7 @@ pub const ComponentIdentificationRegisters = struct {
     },
 };
 
+pub const pidr_low_offset = 0xFE0;
 pub const PeripheralIdentificationRegistersLow = struct {
     packed struct(u32) {
         part_0: u8,
@@ -74,6 +75,7 @@ pub const PeripheralIdentificationRegistersLow = struct {
     },
 };
 
+pub const pidr_high_offset = 0xFD0;
 pub const PeripheralIdentificationRegistersHigh = struct {
     packed struct(u32) {
         des_2: u4,
@@ -84,3 +86,27 @@ pub const PeripheralIdentificationRegistersHigh = struct {
     u32,
     u32,
 };
+
+pub const JEP106_ID = packed struct(u7) {
+    des_0: u4,
+    des_1: u3,
+};
+
+pub const PartNumber = packed struct(u12) {
+    part_0: u8,
+    part_1: u4,
+};
+
+pub const JEDEC_Code = struct {
+    jep106: JEP106_ID,
+    continuation: u4,
+
+    pub fn format(c: JEDEC_Code, w: *std.Io.Writer) !void {
+        try w.print("{x}{x}", .{
+            c.continuation,
+            @backingInt(c.jep106),
+        });
+    }
+};
+
+const std = @import("std");

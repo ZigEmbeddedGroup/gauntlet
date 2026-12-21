@@ -15,7 +15,7 @@ pub const std_options = microzig.std_options(.{
 
 const rtt_instance = rtt.RTT(.{
     .up_channels = &.{
-        .{ .name = "Terminal", .buffer_size = 1024, .mode = .block_if_full },
+        .{ .name = "Terminal", .buffer_size = 4096, .mode = .block_if_full },
     },
 });
 var rtt_logger: ?rtt_instance.Writer = null;
@@ -52,25 +52,14 @@ pub const microzig_options: microzig.Options = .{
 };
 
 const pin_config: rp2xxx.pins.GlobalConfiguration = .{
-    .GPIO1 = .{
-        .name = "dut_run",
-        .pull = .up,
-        .direction = .out,
-    },
-    .GPIO2 = .{
-        .name = "dut_swclk",
-        .function = .PIO0,
-    },
-    .GPIO3 = .{
-        .name = "dut_swdio",
-        .function = .PIO0,
-        .pull = .up,
-    },
-
-    .GPIO25 = .{
-        .name = "led",
-        .direction = .out,
-    },
+    .GPIO0 = .{ .name = "sec_run", .pull = .up, .direction = .out },
+    .GPIO1 = .{ .name = "sec_swclk", .function = .PIO0 },
+    .GPIO2 = .{ .name = "sec_swdio", .function = .PIO0, .pull = .up },
+    .GPIO3 = .{ .name = "dut_pwr", .direction = .out },
+    .GPIO4 = .{ .name = "dut_run", .function = .PIO0 },
+    .GPIO5 = .{ .name = "dut_swclk", .function = .PIO0 },
+    .GPIO6 = .{ .name = "dut_swdio", .function = .PIO0, .pull = .up },
+    .GPIO25 = .{ .name = "led", .direction = .out },
 };
 
 // Debugger can set a breakpoint here
@@ -80,9 +69,9 @@ noinline fn rtt_initialized() void {
 
 pub noinline fn main() !void {
     const pins = pin_config.apply();
-    rp2xxx.gpio.num(3).set_pull(.up);
     const pio = rp2xxx.pio.num(0);
-    const sm: rp2xxx.pio.StateMachine = .sm0;
+    const dut_sm: rp2xxx.pio.StateMachine = .sm0;
+    const sec_sm: rp2xxx.pio.StateMachine = .sm1;
 
     rtt_instance.init();
     rtt_initialized();
@@ -90,62 +79,77 @@ pub noinline fn main() !void {
 
     std.log.info("\n-=========- STARTING ANEW -=========-", .{});
 
-    const debug_pins: []const rp2xxx.gpio.Pin = &.{
-        @fromBackingInt(4),
-        @fromBackingInt(5),
-        @fromBackingInt(6),
-        @fromBackingInt(7),
-    };
-
-    for (debug_pins) |pin| {
-        pin.set_function(.sio);
-        pin.set_direction(.out);
-        pin.put(0);
-    }
-
-    var probe: DebugProbe = try .init(&rp2xxx.clock_config, .{
-        .pio_inst = pio,
-        .sm_inst = sm,
+    var dut_probe: DebugProbe = try .init(&rp2xxx.clock_config, .{
+        .name = "DUT",
+        .pio = pio,
+        .sm = dut_sm,
         .pins = .{
             .run = pins.dut_run,
             .swdio = pins.dut_swdio,
             .swclk = pins.dut_swclk,
         },
-        //.debug_pins = debug_pins,
     });
-    defer probe.deinit();
+    defer dut_probe.deinit();
 
-    probe.start();
-    const dpidr = try probe.target_select(.{
+    var sec_probe: DebugProbe = try .init(&rp2xxx.clock_config, .{
+        .name = "SEC",
+        .pio = pio,
+        .sm = sec_sm,
+        .pins = .{
+            .run = pins.sec_run,
+            .swdio = pins.sec_swdio,
+            .swclk = pins.sec_swclk,
+        },
+    });
+    defer sec_probe.deinit();
+
+    dut_probe.start();
+    const dut_dpidr = try dut_probe.target_select(.{
         .target = .rp2040_core0,
         .activation_code = .coresight_sw_dp,
     });
 
-    const ctrl_stat = try probe.read_dp_register(.ctrl_stat);
-    std.log.info("CTRL/STAT: 0x{X} {}", .{ @as(u32, @bitCast(ctrl_stat)), ctrl_stat });
+    sec_probe.start();
+    const sec_dpidr = try sec_probe.target_select(.{
+        .target = .rp2040_core0,
+        .activation_code = .coresight_sw_dp,
+    });
 
-    try probe.powerup();
+    // TODO: These things can actually be done asynchronously! Async in code,
+    // concurrent in execution?
+    const dut_ctrl_stat = try dut_probe.read_dp_register(.ctrl_stat);
+    std.log.info("DUT CTRL/STAT: 0x{X} {}", .{ @as(u32, @bitCast(dut_ctrl_stat)), dut_ctrl_stat });
+
+    const sec_ctrl_stat = try sec_probe.read_dp_register(.ctrl_stat);
+    std.log.info("SEC CTRL/STAT: 0x{X} {}", .{ @as(u32, @bitCast(sec_ctrl_stat)), sec_ctrl_stat });
+
+    try dut_probe.powerup();
+    try sec_probe.powerup();
 
     //const ctrl_stat = try probe.read_dp_register(.ctrl_stat);
-    std.log.info("DPIDR: 0x{X} {}", .{ @as(u32, @bitCast(dpidr)), dpidr });
-    //std.log.info("Before clearing:", .{});
+    std.log.info("DUT DPIDR: 0x{X} {}", .{ @as(u32, @bitCast(dut_dpidr)), dut_dpidr });
+    std.log.info("SEC DPIDR: 0x{X} {}", .{ @as(u32, @bitCast(sec_dpidr)), sec_dpidr });
+    std.log.info("Before clearing:", .{});
 
-    const mem_ap = try probe.get_lone_mem_ap();
-    std.log.info("got mem_ap: {}", .{mem_ap});
+    const mem_ap = try dut_probe.get_lone_mem_ap();
+    std.log.info("got DUT mem_ap: {}", .{mem_ap});
 
-    var csw = try probe.mem_ap_csw(mem_ap);
+    const sec_mem_ap = try dut_probe.get_lone_mem_ap();
+    std.log.info("got SEC mem_ap: {}", .{sec_mem_ap});
+
+    var csw = try dut_probe.mem_ap_csw(mem_ap);
     std.log.info("CSW: {}", .{csw});
     csw.size = .word;
-    try probe.mem_ap_csw_set(mem_ap, csw);
+    try dut_probe.mem_ap_csw_set(mem_ap, csw);
 
-    const tar = try probe.mem_ap_tar(mem_ap);
+    const tar = try dut_probe.mem_ap_tar(mem_ap);
     std.log.info("TAR: 0x{X}", .{tar});
 
-    const cfg = try probe.mem_ap_cfg(mem_ap);
+    const cfg = try dut_probe.mem_ap_cfg(mem_ap);
     std.log.info("CFG: {}", .{cfg});
 
-    const root_component = try probe.mem_ap_root_component(mem_ap);
-    try probe.recursive_rom_table_scan(root_component);
+    const root_component = try dut_probe.mem_ap_root_component(mem_ap);
+    try dut_probe.recursive_rom_table_scan(root_component);
 
     while (true) {
         pins.led.toggle();

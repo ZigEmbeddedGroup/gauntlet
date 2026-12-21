@@ -1,3 +1,4 @@
+name: []const u8,
 pio: rp2xxx.pio.Pio,
 sm: rp2xxx.pio.StateMachine,
 program_offset: u5,
@@ -47,15 +48,18 @@ const Command = enum {
     };
 };
 
-pub const Options = struct {
-    pio_inst: rp2xxx.pio.Pio,
-    sm_inst: rp2xxx.pio.StateMachine,
-    pins: struct {
+pub const InitOptions = struct {
+    name: []const u8,
+    pio: rp2xxx.pio.Pio,
+    sm: rp2xxx.pio.StateMachine,
+    pins: Pins,
+    default_swdclk_freq_khz: u32 = 1000,
+
+    pub const Pins = struct {
         run: gpio.Pin,
         swdio: gpio.Pin,
         swclk: gpio.Pin,
-    },
-    default_swdclk_freq_khz: u32 = 1000,
+    };
 };
 
 /// The pio and sm should be set statically, but the offset is loaded at runtime
@@ -63,10 +67,10 @@ pub const Options = struct {
 /// initialized for us.
 pub fn init(
     clock_config: *const rp2xxx.clocks.config.Global,
-    opts: Options,
+    opts: InitOptions,
 ) !DebugProbe {
-    const pio = opts.pio_inst;
-    const sm = opts.sm_inst;
+    const pio = opts.pio;
+    const sm = opts.sm;
 
     // Pins must be contiguous
     if (@backingInt(opts.pins.swdio) != @backingInt(opts.pins.swclk) + 1)
@@ -93,16 +97,35 @@ pub fn init(
         },
     });
 
-    try pio.sm_set_pindir(sm, opts.pins.swclk, 2, .out);
+    return .from_loaded_program(clock_config, opts, program_offset);
+}
+
+fn from_loaded_program(
+    clock_config: *const rp2xxx.clocks.config.Global,
+    opts: InitOptions,
+    program_offset: u5,
+) !DebugProbe {
+    try opts.pio.sm_set_pindir(opts.sm, opts.pins.swclk, 2, .out);
 
     const d: DebugProbe = .{
-        .pio = opts.pio_inst,
-        .sm = opts.sm_inst,
+        .name = opts.name,
+        .pio = opts.pio,
+        .sm = opts.sm,
         .program_offset = program_offset,
     };
 
     d.set_swclk_freq_khz(clock_config, opts.default_swdclk_freq_khz);
     return d;
+}
+
+pub fn shared_program(
+    clock_config: *const rp2xxx.clocks.config.Global,
+    opts: InitOptions,
+    other: *const DebugProbe,
+) !DebugProbe {
+    assert(opts.pio == other.pio, .{});
+    assert(opts.sm != other.sm, .{});
+    return .from_loaded_program(clock_config, opts, other.program_offset);
 }
 
 pub fn start(d: *const DebugProbe) void {
@@ -275,6 +298,20 @@ pub const CoresightComponent = struct {
     base_addr: u32,
 };
 
+fn coresight_quad(d: *DebugProbe, comptime T: type, offset: u32, comp: CoresightComponent) !T {
+    var quad: T = undefined;
+    inline for (0..4) |i| {
+        try d.mem_ap_tar_set(comp.mem_ap, comp.base_addr + offset + (4 * i));
+        const raw_value = try d.mem_ap_drw(comp.mem_ap);
+        quad[i] = if (@typeInfo(@TypeOf(quad[i])) == .int)
+            raw_value
+        else
+            @fromBackingInt(raw_value);
+    }
+
+    return quad;
+}
+
 /// This function validates the preambles, and returns an error if they
 /// don't match expected values
 pub fn coresight_class(d: *DebugProbe, comp: CoresightComponent) !coresight.Class {
@@ -331,6 +368,31 @@ pub fn coresight_variant(d: *DebugProbe, component: CoresightComponent) !Coresig
 }
 
 pub fn recursive_rom_table_scan(d: *DebugProbe, component: CoresightComponent) !void {
+    const pidr_low = try d.coresight_quad(coresight.PeripheralIdentificationRegistersLow, coresight.pidr_low_offset, component);
+    const pidr_high = try d.coresight_quad(coresight.PeripheralIdentificationRegistersHigh, coresight.pidr_high_offset, component);
+    const jep106_id: coresight.JEP106_ID = .{
+        .des_0 = pidr_low[1].des_0,
+        .des_1 = pidr_low[2].des_1,
+    };
+    const des_2 = pidr_high[0].des_2;
+    const part_number: coresight.PartNumber = .{
+        .part_0 = pidr_low[0].part_0,
+        .part_1 = pidr_low[1].part_1,
+    };
+
+    const jedec: coresight.JEDEC_Code = .{
+        .jep106 = jep106_id,
+        .continuation = des_2,
+    };
+
+    std.log.info("component base addr: 0x{X}", .{component.base_addr});
+    std.log.info("  JEDEC Code: {f}", .{jedec});
+    std.log.info("  Part Number: {} 0x{X}", .{ @backingInt(part_number), @backingInt(part_number) });
+    std.log.info("  size: 0x{X}", .{pidr_high[0].size});
+    std.log.info("  jedec: 0x{X}", .{pidr_low[2].jedec});
+    std.log.info("  revision: 0x{X}", .{pidr_low[2].revision});
+    std.log.info("  cmod: 0x{X}", .{pidr_low[3].cmod});
+    std.log.info("  revand: 0x{X}", .{pidr_low[3].revand});
     const rom_table = switch (try d.coresight_variant(component)) {
         .rom_table => |rt| rt,
         else => |class| {
@@ -342,7 +404,7 @@ pub fn recursive_rom_table_scan(d: *DebugProbe, component: CoresightComponent) !
     var it = rom_table.iterator(d);
     while (try it.next()) |entry| {
         const component_addr = entry.addr(it.base_addr);
-        std.log.info("component base addr: 0x{X}", .{component_addr});
+
         try d.recursive_rom_table_scan(.{
             .mem_ap = component.mem_ap,
             .base_addr = component_addr,
