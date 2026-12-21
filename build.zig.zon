@@ -7,6 +7,9 @@
             //.url = "https://github.com/ZigEmbeddedGroup/microzig/releases/download/0.17.46/microzig.tar.gz",
             //.hash = "microzig-0.17.46-D20YSRrLAACFrLaVCdorBBY3-16uIX0z_cCPaWLc5CiN",
         },
+        .defmt = .{
+            .path = "../microzig/modules/defmt",
+        },
     },
     .minimum_zig_version = "0.17.1",
     .fingerprint = 0x5524b8ced11008d,

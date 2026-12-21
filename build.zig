@@ -11,6 +11,8 @@ pub fn build(b: *std.Build) void {
     const microzig_dep = b.dependency("microzig", .{});
     const mb = MicroBuild.init(b, microzig_dep) orelse return;
 
+    const defmt_dep = b.dependency("defmt", .{});
+
     const kicad = b.addModule("kicad", .{
         .root_source_file = b.path("src/kicad.zig"),
         .target = target,
@@ -66,6 +68,9 @@ pub fn build(b: *std.Build) void {
         .target = mb.ports.rp2xxx.boards.raspberrypi.pico,
         .optimize = .ReleaseSafe,
         .root_source_file = b.path("src/rp2040_tests.zig"),
+        .imports = &.{
+            .{ .name = "defmt", .module = defmt_dep.module("defmt") },
+        },
     });
     dut_mod.addImport("microzig", rp2040_tests.core_mod);
     rp2040_tests.exe.root_module.addImport("gauntlet", dut_mod);
